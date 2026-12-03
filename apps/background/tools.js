@@ -44,8 +44,8 @@ let toolMap = {
         }]
     },
     'image-base64': {
-        name: '图片转Base64',
-        tips: '支持多种模式的图片转Base64格式，比如链接粘贴/截图粘贴等，也支持Base64数据逆转图片',
+        name: '图片与 Base64 互转',
+        tips: '图片转Base64支持文件、链接和截图粘贴；Base64转图片支持预览和下载',
         menuConfig: [{
             icon: 'IMG',
             text: '图片与base64',

@@ -1,6 +1,27 @@
 /**
  * FeHelper Image Base64 Tools
  */
+function imageDataUrl(input) {
+    const text = input.trim();
+    // Keep image Data URIs intact, including charset and escaped SVG data.
+    if (/^data:image\/[\w.+-]+(?:;[^,]*)?,/i.test(text)) return text;
+
+    const payload = text.replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload) || payload.length % 4 === 1 ||
+        (payload.endsWith('=') && payload.length % 4 !== 0)) return '';
+
+    // Only decode the signature here. The preview validates the full image.
+    const head = window.atob(payload.slice(0, 16));
+    let type = 'application/octet-stream';
+    if (head.startsWith('\x89PNG\r\n\x1a\n')) type = 'image/png';
+    else if (head.startsWith('\xff\xd8\xff')) type = 'image/jpeg';
+    else if (head.startsWith('GIF87a') || head.startsWith('GIF89a')) type = 'image/gif';
+    else if (head.startsWith('RIFF') && head.slice(8) === 'WEBP') type = 'image/webp';
+    else if (head.startsWith('BM')) type = 'image/bmp';
+    else if (head.startsWith('\x00\x00\x01\x00')) type = 'image/x-icon';
+    return 'data:' + type + ';base64,' + payload;
+}
+
 new Vue({
     el: '#pageContainer',
     data: {
@@ -13,22 +34,29 @@ new Vue({
         nextType: 'base64',
         txtBase64Input: '',
         txtBase64Output: '',
+        imageReady: false,
         error:''
     },
 
     watch: {
-        txtBase64Input:{
-            immediate: true,
-            handler(newVal, oldVal) {
-                this.error = ''
-                this.txtBase64Output = ''
-                if(newVal.length === 0) return
-                if(newVal.indexOf("data:") === -1) {
-                    this.txtBase64Output = "data:image/jpeg;base64,"+newVal
-                } else {
-                    this.txtBase64Output = newVal
-                }
-            },
+        txtBase64Input(value) {
+            const url = imageDataUrl(value);
+            if (url && url === this.txtBase64Output) return;
+            this.imageReady = false;
+            this.txtBase64Output = url;
+            this.error = !url && value.trim() ? '请输入有效的图片 Base64 或图片 Data URI。' : '';
+        }
+    },
+
+    computed: {
+        downloadName() {
+            const type = this.txtBase64Output.slice(5).split(/[;,]/, 1)[0].toLowerCase();
+            const extensions = {
+                'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif',
+                'image/webp': 'webp', 'image/bmp': 'bmp', 'image/x-icon': 'ico',
+                'image/svg+xml': 'svg', 'image/avif': 'avif'
+            };
+            return extensions[type] ? 'image.' + extensions[type] : 'image';
         }
     },
 
@@ -266,10 +294,10 @@ new Vue({
             this.nextType = {image: 'base64', base64: 'image'}[this.nextType];
         },
 
-        loadError: function (e) {
-            if (this.curType === 'base64' && this.txtBase64Input.trim().length) {
-                this.error = ('无法识别的Base64编码，请确认是正确的图片Data URI？');
-            }
+        previewFinished(event) {
+            if (event.target.getAttribute('src') !== this.txtBase64Output) return;
+            this.imageReady = event.type === 'load';
+            this.error = this.imageReady ? '' : '无法解码图片，请检查数据是否完整、格式是否受浏览器支持。';
         },
 
         // 打开打赏页面

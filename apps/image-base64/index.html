@@ -18,7 +18,7 @@
                             <a href="https://fehelper.com" target="_blank" class="x-a-high">
                                 <img src="../static/img/fe-16.png" alt="fehelper"/> FeHelper</a><span class="title-text-wrapper-text">| {{ toolName[curType] }}</span>
                         </span>
-                        <span class="x-switch" ref="btnSwitch" @click="trans">{{toolName[nextType]}}</span>
+                        <button type="button" class="x-switch" @click="trans">切换到{{toolName[nextType]}}</button>
                         <a class="x-other-tools" @click="openOptionsPage($event)"><i class="icon-plus-circle"></i> 工具市场</a>
                         <a href="#" class="x-donate-link" id="donateLink" @click="openDonateModal($event)"><i class="nav-icon">SP</i>请作者喝咖啡</a>
                     </h3>
@@ -70,21 +70,24 @@
                 <div class="base64-image-layout">
                     <!-- 左侧：Base64输入 -->
                     <div class="input-section">
-                        <div class="section-title">输入Base64数据</div>
-                        <textarea id="base64Input" class="form-control mod-textarea" title="点击自动选择" placeholder="在这里粘贴DataURI数据..." v-model="txtBase64Input"></textarea>
+                        <label for="base64Input" class="section-title">输入 Base64 数据</label>
+                        <textarea id="base64Input" class="form-control mod-textarea" placeholder="粘贴图片的 Base64 编码或完整的图片 Data URI" v-model="txtBase64Input"></textarea>
+                        <div v-if="error" role="alert" class="x-error">{{ error }}</div>
                     </div>
 
                     <!-- 右侧：图片预览 -->
                     <div class="preview-section">
                         <div class="section-title">预览结果</div>
                         <div class="x-panel">
-                            <img id="base64Image" alt="" :src="txtBase64Output" v-show="!!txtBase64Input.length" @error="loadError">
+                            <img v-if="txtBase64Output" :key="txtBase64Output" id="base64Image" alt="解码后的图片" :src="txtBase64Output" v-show="imageReady" @load="previewFinished" @error="previewFinished">
+                        </div>
+                        <div v-if="imageReady" class="x-result-actions">
+                            <a class="btn btn-primary btn-xs" :href="txtBase64Output" :download="downloadName">下载图片</a>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <div v-show="!!error.length" v-cloak class="x-error" v-html="error"></div>
         </div>
 
         <script src="../static/vendor/jquery/jquery-3.3.1.min.js"></script>
