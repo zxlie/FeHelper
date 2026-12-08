@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>YAML 格式化与校验 - FeHelper</title>
+    <link rel="shortcut icon" href="../static/img/favicon.ico">
+    <link rel="stylesheet" href="../static/css/fehelper-tools.css">
+    <link rel="stylesheet" href="../json-toon/index.css">
+</head>
+<body class="fh-modern">
+    <div class="wrapper converter-tool">
+        <header class="main-navbar">
+            <a href="https://fehelper.com" target="_blank" rel="noopener" class="brand-link"><img src="../static/img/fe-16.png" alt=""><span class="brand-text">FeHelper</span></a>
+            <span class="brand-subtitle">YAML 格式化与校验</span>
+            <button id="tools" class="btn btn-default" type="button">工具市场</button>
+        </header>
+        <main>
+            <div class="toolbar">
+                <button id="format" class="btn btn-primary" type="button">校验并格式化</button>
+                <button id="open" class="btn btn-default" type="button">打开 YAML 文件</button>
+                <input id="file" type="file" accept=".yaml,.yml" hidden>
+            </div>
+            <div id="status" role="status" aria-live="polite"></div>
+            <div class="editors">
+                <section class="editor">
+                    <div class="editor-heading"><label for="input">YAML 原文</label></div>
+                    <textarea id="input" spellcheck="false" placeholder="粘贴 YAML，或打开本地 .yaml / .yml 文件"></textarea>
+                </section>
+                <section class="editor">
+                    <div class="editor-heading"><label for="output">格式化结果</label><button id="copy" class="btn btn-default" type="button" disabled>复制结果</button></div>
+                    <textarea id="output" readonly spellcheck="false" placeholder="校验通过后显示结果"></textarea>
+                </section>
+            </div>
+        </main>
+    </div>
+    <script src="../static/js/tool-layout.js"></script>
+    <script type="module" src="index.js"></script>
+</body>
+</html>

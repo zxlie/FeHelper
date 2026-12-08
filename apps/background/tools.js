@@ -11,6 +11,11 @@ let toolMap = {
             contexts: ['page', 'selection', 'editable']
         }]
     },
+    'yaml-format': {
+        name: 'YAML 格式化与校验',
+        tips: '粘贴 YAML 或打开本地 .yaml / .yml 文件，格式化配置并定位语法错误',
+        menuConfig: [{ icon: 'YML', text: 'YAML 格式化与校验' }]
+    },
     'json-toon': {
         name: 'JSON / TOON 转换',
         tips: '本地双向转换 JSON 与 TOON，支持嵌套对象、数组和表格数组',
