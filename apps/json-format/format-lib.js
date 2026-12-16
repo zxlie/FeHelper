@@ -1848,17 +1848,6 @@ window.Formatter = (function () {
         );
     };
 
-    let _shouldUseLargeJsonPlainView = function(value, source) {
-        let utils = window.FHJsonAutoUtils || {};
-        if (typeof utils.shouldUsePlainJsonView === 'function') {
-            return utils.shouldUsePlainJsonView(value, String(source || '').length, {
-                characterLimit: LARGE_JSON_TEXT_THRESHOLD,
-                nodeLimit: 20000,
-            });
-        }
-        return String(source || '').length > LARGE_JSON_TEXT_THRESHOLD;
-    };
-
     // Large trees are opened one level and one page at a time. Reuse the normal
     // tree markup/actions; cachedJsonValue remains the source for copy/download.
     const LARGE_JSON_PAGE_SIZE = 100;
@@ -2042,11 +2031,32 @@ window.Formatter = (function () {
         return true;
     };
 
+    // Automatic pages open large results as bounded nodes. The manual editor
+    // keeps its full-text preview and explicit node-view controls.
+    let _renderLargeJsonIfNeeded = function(largeView) {
+        let utils = window.FHJsonAutoUtils || {};
+        let paged = largeView === 'paged';
+        let large = utils.shouldUsePlainJsonView
+            ? utils.shouldUsePlainJsonView(cachedJsonValue, cachedJsonString.length, {
+                characterLimit: LARGE_JSON_TEXT_THRESHOLD,
+                nodeLimit: paged ? 10000 : 20000
+            })
+            : cachedJsonString.length > LARGE_JSON_TEXT_THRESHOLD;
+        if (!large) return false;
+        if (paged) {
+            jfPre.text(cachedJsonString);
+            _renderPagedJsonTree();
+        } else {
+            _renderLargeJsonPlainView();
+        }
+        return true;
+    };
+
     /**
      * 执行代码格式化
      * 支持异步worker
      */
-    let format = async function (jsonStr, skin, escapeJsonString) {
+    let format = async function (jsonStr, skin, escapeJsonString, largeView) {
         const revision = _cancelPendingFormat();
         _initElements();
         
@@ -2061,35 +2071,32 @@ window.Formatter = (function () {
             cachedJsonValue = parsedJson;
             // 使用replacer保证bigint与大数字不丢精度
             cachedJsonString = _safeStringify(parsedJson, 4);
-            jfPre.html(htmlspecialchars(cachedJsonString));
         } catch (e) {
             console.error('JSON解析失败:', e);
             _renderRawParseFallback(jsonStr, e);
             return;
         }
 
-        if (_shouldUseLargeJsonPlainView(cachedJsonValue, cachedJsonString)) {
-            _renderLargeJsonPlainView();
-            return;
-        }
+        if (_renderLargeJsonIfNeeded(largeView)) return;
+        jfPre.html(htmlspecialchars(cachedJsonString));
 
         try {
             workerPending = true;
             let worker = await _getWorkerInstance();
             if (revision !== formatRevision) return;
             if (!worker) {
-                formatSync(jsonStr, skin, escapeJsonString);
+                formatSync(jsonStr, skin, escapeJsonString, largeView);
                 return;
             }
 
             worker.onerror = function () {
                 if (revision !== formatRevision) return;
                 cspRestricted = true;
-                formatSync(jsonStr, skin, escapeJsonString);
+                formatSync(jsonStr, skin, escapeJsonString, largeView);
             };
             workerTimeout = setTimeout(() => {
                 if (revision !== formatRevision) return;
-                formatSync(jsonStr, skin, escapeJsonString);
+                formatSync(jsonStr, skin, escapeJsonString, largeView);
             }, 5000);
 
             worker.onmessage = function (evt) {
@@ -2108,7 +2115,7 @@ window.Formatter = (function () {
                         worker.onmessage = null;
                         worker.onerror = null;
                         if (!msg[1]) {
-                            formatSync(jsonStr, skin, escapeJsonString);
+                            formatSync(jsonStr, skin, escapeJsonString, largeView);
                             return;
                         }
                         if (!_canRenderFormattedResult()) {
@@ -2135,17 +2142,17 @@ window.Formatter = (function () {
                 });
             } catch (_) {
                 cspRestricted = true;
-                formatSync(jsonStr, skin, escapeJsonString);
+                formatSync(jsonStr, skin, escapeJsonString, largeView);
             }
         } catch (e) {
             if (revision !== formatRevision) return;
             console.error('Worker处理失败:', e);
-            formatSync(jsonStr, skin, escapeJsonString);
+            formatSync(jsonStr, skin, escapeJsonString, largeView);
         }
     };
 
     // 同步的方式格式化
-    let formatSync = function (jsonStr, skin, escapeJsonString) {
+    let formatSync = function (jsonStr, skin, escapeJsonString, largeView) {
         _cancelPendingFormat();
         if (!_canRenderFormattedResult()) {
             _clearOptionBar();
@@ -2167,13 +2174,8 @@ window.Formatter = (function () {
             cachedJsonValue = parsedJson;
             cachedJsonString = _safeStringify(parsedJson, 4);
             
-            // 保留原始 JSON 内容，供旧 DOM 节点复用。
+            if (_renderLargeJsonIfNeeded(largeView)) return;
             jfPre.html(htmlspecialchars(cachedJsonString));
-
-            if (_shouldUseLargeJsonPlainView(cachedJsonValue, cachedJsonString)) {
-                _renderLargeJsonPlainView();
-                return;
-            }
 
             // 使用完整的JSON美化功能
             let formattedHtml = formatJsonToHtml(parsedJson, skin);

@@ -191,7 +191,7 @@ describe('options page UX policy', () => {
         expect(optionsHtml).toContain('v-model.number="jsonFormatKeyLimit"');
         expect(optionsHtml).toContain('@change="normalizeJsonFormatKeyLimitInput"');
         expect(optionsSource).toContain("const JSON_FORMAT_KEY_LIMIT = 'MAX_JSON_KEYS_NUMBER';");
-        expect(optionsSource).toContain('const DEFAULT_JSON_KEY_LIMIT = 10000;');
+        expect(optionsSource).toContain('const DEFAULT_JSON_KEY_LIMIT = 0;');
         expect(optionsSource).toContain('jsonFormatKeyLimit: DEFAULT_JSON_KEY_LIMIT');
         expect(optionsSource).toContain('loadJsonFormatSettings()');
         expect(optionsSource).toContain("thing: 'request-jsonformat-options'");

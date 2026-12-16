@@ -843,6 +843,11 @@ window.JsonAutoFormat = (() => {
         });
     };
 
+    let _readKeyLimit = input => {
+        const value = Number(input.val());
+        return Number.isSafeInteger(value) && value > 0 ? value : 0;
+    };
+
     let _createSettingPanel = () => {
         let html = `<div id="jfSettingPanel" class="mod-setting-panel">
             <h4>基本配置项</h4>
@@ -859,7 +864,7 @@ window.JsonAutoFormat = (() => {
                     <li><label><input type="checkbox" name="nestedParse" value="1">默认启用嵌套解析</label></li>
                     <li><label><input type="checkbox" name="autoDecode" value="1">自动进行 URL / Unicode 解码</label></li>
                     <li><label><input type="checkbox" name="errorEncoding" value="1">显示乱码修正入口</label></li>
-                    <li><label><input type="text" name="maxlength" value="10000">最大支持的 JSON Key 数量</label></li>
+                    <li><label><input type="number" name="maxlength" min="0" step="1" value="0">自动格式化 Key 数上限（0 表示不限）</label></li>
                </ul>
 
                 <div class="setting-section-title">显示</div>
@@ -902,7 +907,7 @@ window.JsonAutoFormat = (() => {
                 ENABLE_JSON_KEY_SORT: sPanel.find('input[name="enableSort"]').prop('checked'),
                 NESTED_ESCAPE_PARSE: sPanel.find('input[name="nestedParse"]').prop('checked'),
                 KEEP_KEY_VALUE_DBL_QUOTE: sPanel.find('input[name="keepQuote"]').prop('checked'),
-                MAX_JSON_KEYS_NUMBER: parseInt(sPanel.find('input[name="maxlength"]').val(), 10) || 10000,
+                MAX_JSON_KEYS_NUMBER: _readKeyLimit(sPanel.find('input[name="maxlength"]')),
                 JSON_FORMAT_THEME: parseInt(sPanel.find('input[name="skinId"]:checked').val(), 10) || 0
             });
 
@@ -920,7 +925,6 @@ window.JsonAutoFormat = (() => {
                 formatOptions.NESTED_ESCAPE_PARSE = !!formatOptions.NESTED_ESCAPE_PARSE;
                 formatOptions.JSON_FORMAT_COMPACT_MODE = !!formatOptions.JSON_FORMAT_COMPACT_MODE;
                 formatOptions.JSON_FORMAT_THEME = parseInt(formatOptions.JSON_FORMAT_THEME, 10) || 0;
-                formatOptions.MAX_JSON_KEYS_NUMBER = parseInt(formatOptions.MAX_JSON_KEYS_NUMBER, 10) || 10000;
 
                 _syncFormatterEscapeState();
                 _applyToolbarDisplayState();
@@ -971,7 +975,7 @@ window.JsonAutoFormat = (() => {
             });
 
             sPanel.find('input[name="maxlength"]').on('change', function () {
-                let value = parseInt($(this).val(), 10) || 10000;
+                let value = _readKeyLimit($(this));
                 $(this).val(value);
                 let params = {MAX_JSON_KEYS_NUMBER: value};
                 applyPanelOptions(params);
@@ -1011,7 +1015,7 @@ window.JsonAutoFormat = (() => {
             sPanel.find('input[name="enableSort"]').prop('checked', !!result.ENABLE_JSON_KEY_SORT);
             sPanel.find('input[name="nestedParse"]').prop('checked', !!result.NESTED_ESCAPE_PARSE);
             sPanel.find('input[name="keepQuote"]').prop('checked', !!result.KEEP_KEY_VALUE_DBL_QUOTE);
-            sPanel.find('input[name="maxlength"]').val(result.MAX_JSON_KEYS_NUMBER || 10000);
+            sPanel.find('input[name="maxlength"]').val(result.MAX_JSON_KEYS_NUMBER || 0);
             sPanel.find('input[name="skinId"]').prop('checked', false);
             sPanel.find(`input[name="skinId"][value="${result.JSON_FORMAT_THEME || 0}"]`).prop('checked', true);
         });
@@ -1158,7 +1162,7 @@ window.JsonAutoFormat = (() => {
             console.log('检测到受限域名，直接使用同步模式');
             (async () => {
                 source = await _prepareSourceForFormatter(source);
-                Formatter.formatSync(source, theme, formatOptions.NESTED_ESCAPE_PARSE);
+                Formatter.formatSync(source, theme, formatOptions.NESTED_ESCAPE_PARSE, 'paged');
                 _syncFormatterStatusBarState();
                 $('#jfToolbar').show();
             })();
@@ -1167,10 +1171,10 @@ window.JsonAutoFormat = (() => {
                 source = await _prepareSourceForFormatter(source);
                 // 格式化
                 try {
-                    await Formatter.format(source, theme, formatOptions.NESTED_ESCAPE_PARSE);
+                    await Formatter.format(source, theme, formatOptions.NESTED_ESCAPE_PARSE, 'paged');
                 } catch (e) {
                     console.warn('异步格式化失败，使用同步模式:', e);
-                    Formatter.formatSync(source, theme, formatOptions.NESTED_ESCAPE_PARSE);
+                    Formatter.formatSync(source, theme, formatOptions.NESTED_ESCAPE_PARSE, 'paged');
                 }
                 _syncFormatterStatusBarState();
                 $('#jfToolbar').show();
@@ -1470,8 +1474,8 @@ window.JsonAutoFormat = (() => {
             // 提前注入css
             _injectContentCss();
 
-            // JSON的所有key不能超过预设的值，比如 10000 个，要不然自动格式化会比较卡
-            if (formatOptions['MAX_JSON_KEYS_NUMBER']) {
+            // 仅在用户设置正数上限时统计 Key。
+            if (formatOptions.MAX_JSON_KEYS_NUMBER > 0) {
                 let keysCount = _getAllKeysCount(jsonObj);
                 if (keysCount > formatOptions['MAX_JSON_KEYS_NUMBER']) {
                     let msg = '当前JSON共 <b style="color:red">' + keysCount + '</b> 个Key，大于预设值' + formatOptions['MAX_JSON_KEYS_NUMBER'] + '，已取消自动格式化；可在FeHelper设置页的「JSON 自动格式化 Key 数上限」中调整此配置！';

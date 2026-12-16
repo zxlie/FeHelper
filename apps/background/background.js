@@ -1032,12 +1032,11 @@ let BgPageInstance = (function () {
             FH_UI_MODE: 'lite',
             JSON_FORMAT_UI_MODE: 'lite',
             JSON_FORMAT_EXCLUDED_ORIGINS: '',
-            MAX_JSON_KEYS_NUMBER: 10000,
+            MAX_JSON_KEYS_NUMBER: 0,
             JSON_FORMAT_THEME: 0,
             AUTO_DARK_MODE: false,
             ALWAYS_DARK_MODE: false
         };
-        const numberOptions = ['MAX_JSON_KEYS_NUMBER', 'JSON_FORMAT_THEME'];
         const stringOptions = ['FH_UI_MODE', 'JSON_FORMAT_UI_MODE'];
         const rawStringOptions = ['JSON_FORMAT_EXCLUDED_ORIGINS'];
 
@@ -1090,7 +1089,10 @@ let BgPageInstance = (function () {
                 if (key === 'FH_JSONFORMAT_DEFAULTS_MIGRATED') {
                     return;
                 }
-                if (numberOptions.includes(key)) {
+                if (key === 'MAX_JSON_KEYS_NUMBER') {
+                    const limit = Number(result[key]);
+                    result[key] = Number.isSafeInteger(limit) && limit > 0 ? limit : 0;
+                } else if (key === 'JSON_FORMAT_THEME') {
                     const fallbackValue = defaultOptions.hasOwnProperty(key) ? defaultOptions[key] : 0;
                     const parsedValue = parseInt(result[key], 10);
                     result[key] = Number.isFinite(parsedValue) ? parsedValue : fallbackValue;

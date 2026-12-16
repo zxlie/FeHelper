@@ -8,7 +8,7 @@ import { AI_FEATURE_PACKS } from '../aiagent/fh.ai-features.js';
 const FH_UI_MODE = 'FH_UI_MODE';
 const FH_OPTIONS_UI_MODE = 'FH_OPTIONS_UI_MODE';
 const JSON_FORMAT_KEY_LIMIT = 'MAX_JSON_KEYS_NUMBER';
-const DEFAULT_JSON_KEY_LIMIT = 10000;
+const DEFAULT_JSON_KEY_LIMIT = 0;
 
 // 工具分类定义
 const TOOL_CATEGORIES = [
@@ -1249,8 +1249,8 @@ new Vue({
         },
 
         normalizeJsonFormatKeyLimit(value) {
-            const parsedValue = parseInt(value, 10);
-            return Number.isFinite(parsedValue) && parsedValue > 0 ? parsedValue : DEFAULT_JSON_KEY_LIMIT;
+            const parsedValue = Number(value);
+            return Number.isSafeInteger(parsedValue) && parsedValue > 0 ? parsedValue : DEFAULT_JSON_KEY_LIMIT;
         },
 
         normalizeJsonFormatKeyLimitInput() {

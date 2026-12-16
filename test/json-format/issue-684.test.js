@@ -73,6 +73,49 @@ function openRoot(api, value) {
     return {id, entry, html: api.children(entry, 0)};
 }
 
+async function openJsonPage(value, stored = {}, url = 'http://localhost/large.json') {
+    const source = JSON.stringify(value);
+    const page = fixture();
+    const {context} = page;
+    const messages = [];
+    context.clearInterval = clearInterval;
+    const background = readSource('apps/background/background.js');
+    const requestOptions = vm.runInNewContext(
+        '(' + background.slice(background.indexOf('    function requestJsonformatOptions('),
+            background.indexOf('    // 保存JSON格式化选项配置')).trim() + ')',
+        {Awesome: {StorageMgr: {get: async defaults => ({...defaults, ...stored}), set: async () => {}}}}
+    );
+    context.chrome = {runtime: {getURL: path => path, sendMessage(message, callback) {
+        messages.push(message.thing);
+        if (message.thing === 'request-jsonformat-options') requestOptions(message.params, callback);
+    }}};
+    context.Awesome = {collectAndSendClientInfo() {}};
+    context.Node = {ELEMENT_NODE: 1, TEXT_NODE: 3};
+    context.location.protocol = 'chrome-extension:'; // fixture DOM is installed before starting
+    // DOM shell/toolbar mounting and status-bar layout are outside this VM harness.
+    // Keep the public startup, options requests, detection, decoding and formatter calls real.
+    vm.runInContext(readSource('apps/json-format/content-script.js')
+        .replace('_mountFormatterShell();', 'window.__shellMounted = true;')
+        .replace('_initToolbar();', 'window.__toolbarMounted = true;'), context);
+    context.Formatter.setStatusBarEnabled = () => {};
+    context.location.href = url;
+    context.location.protocol = new URL(url).protocol;
+    context.URL = URL;
+    context.document.contentType = 'application/json';
+    const classList = {add() {}, remove() {}, toggle() {}};
+    context.document.documentElement = {classList};
+    context.document.body = {childNodes: [], children: [], textContent: source, classList};
+    context.document.querySelectorAll = selector => selector === 'body>pre' ? [{textContent: source}] : [];
+    context.JsonEnDecode.urlDecodeByFetch = async text => decodeURIComponent(text);
+    const warnings = [];
+    context.toast = message => warnings.push(message);
+    context.JsonAutoFormat.format();
+    await flush(); // let the storage read schedule the content-script startup timer
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await flush();
+    return {...page, messages, warnings};
+}
+
 describe('#684: large JSON remains available as an on-demand tree', () => {
     it.each([['array', largeArray()], ['characters', {payload: 'x'.repeat(2000001)}],
         ['depth', Array.from({length: 110}).reduce(value => ({child: value}), {tail: true})]
@@ -141,47 +184,37 @@ describe('#684: large JSON remains available as an on-demand tree', () => {
         expect(removed).toBe(true);
     });
 
-    it('also offers the tree through the public content-script startup and decoding chain', async () => {
-        const page = fixture();
-        const {context} = page;
-        const messages = [];
-        context.clearInterval = clearInterval;
-        context.chrome = {runtime: {getURL: path => path, sendMessage(message, callback) {
-            messages.push(message.thing);
-            if (message.thing === 'request-jsonformat-options') callback({
-                JSON_PAGE_FORMAT: true, MAX_JSON_KEYS_NUMBER: 0,
-                AUTO_TEXT_DECODE: true, NESTED_ESCAPE_PARSE: false
-            });
-        }}};
-        context.Awesome = {collectAndSendClientInfo() {}};
-        context.Node = {ELEMENT_NODE: 1, TEXT_NODE: 3};
-        context.location.protocol = 'chrome-extension:'; // fixture DOM is installed before starting
-        // DOM shell/toolbar mounting and status-bar layout are outside this VM harness.
-        // Keep the public startup, options requests, detection, decoding and formatter calls real.
-        vm.runInContext(readSource('apps/json-format/content-script.js')
-            .replace('_mountFormatterShell();', 'window.__shellMounted = true;')
-            .replace('_initToolbar();', 'window.__toolbarMounted = true;'), context);
-        context.Formatter.setStatusBarEnabled = () => {};
-        const source = JSON.stringify({rows: largeArray(), note: '%E4%B8%AD'});
-        context.location.href = 'http://localhost/large.json';
-        context.location.protocol = 'http:';
-        context.URL = URL;
-        context.document.contentType = 'application/json';
-        const classList = {add() {}, remove() {}, toggle() {}};
-        context.document.documentElement = {classList};
-        context.document.body = {childNodes: [], children: [], textContent: source, classList};
-        context.document.querySelectorAll = selector => selector === 'body>pre' ? [{textContent: source}] : [];
-        context.JsonEnDecode.urlDecodeByFetch = async text => decodeURIComponent(text);
-        context.JsonAutoFormat.format();
-        await new Promise(resolve => setTimeout(resolve, 10));
-        await flush();
+    it('opens the first node page through automatic startup with the complete decoded metadata', async () => {
+        const page = await openJsonPage({rows: largeArray(), note: '%E4%B8%AD'}, {AUTO_TEXT_DECODE: true, MAX_JSON_KEYS_NUMBER: 0});
+        const {context, messages} = page;
         expect(context.__shellMounted).toBe(true);
         expect(context.__toolbarMounted).toBe(true);
         expect(messages).toContain('inject-content-css');
         expect(messages.filter(message => message === 'request-jsonformat-options')).toHaveLength(2);
         expect(JSON.parse(page.node('jfContent_pre').textContent).rows).toHaveLength(20001);
         expect(JSON.parse(page.node('jfContent_pre').textContent).note).toBe('中');
-        expect(page.buttons.some(button => button.html.includes('fh-json-paged-tree'))).toBe(true);
+        expect(page.loads[0]).toContain('>rows</span>');
+        expect(context.Formatter.isPlainJsonViewEnabled()).toBe(false);
+    });
+
+    it.each(['http://localhost/sample.json', 'https://github.com/sample.json'])(
+        '#694 opens 10,001 keys as nodes with empty storage through the async and synchronous routes (%s)', async url => {
+            const value = Object.fromEntries(Array.from({length: 10001}, (_, i) => ['key' + i, i]));
+            const page = await openJsonPage(value, {}, url);
+            expect(page.warnings).toEqual([]);
+            expect(page.node('jfContent').style.display).not.toBe('none');
+            expect(page.loads[0].match(/class="key"/g)).toHaveLength(100);
+            expect(page.loads[0]).toContain('1–100 / 10001 项');
+            expect(JSON.parse(page.node('jfContent_pre').textContent)).toEqual(value);
+        });
+
+    it('#694 respects an explicitly saved inclusive key limit', async () => {
+        const stored = {MAX_JSON_KEYS_NUMBER: '3'};
+        const allowed = await openJsonPage({a: [1, 2]}, stored);
+        expect(allowed.context.__shellMounted).toBe(true);
+        const blocked = await openJsonPage({a: [1, 2, 3]}, stored);
+        expect(blocked.context.__shellMounted).toBeUndefined();
+        expect(blocked.warnings[0]).toContain('已取消自动格式化');
     });
 
     it('renders only 100 immediate children and reaches the final array item without losing its path/value', () => {
