@@ -291,7 +291,7 @@ describe('tree data integrity', () => {
             text() {}
         };
         const sandbox = {
-            plainJsonViewEnabled: false, jfStatusBar: null,
+            plainJsonViewEnabled: false, pagedJsonViewEnabled: false, jfStatusBar: null,
             $(selector) { return selector.includes('.item-array') ? rootArray : {text() {}, removeClass() {}}; },
             collapse(target) { if (target === rootArray) collapsed = true; }
         };

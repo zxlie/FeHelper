@@ -298,3 +298,56 @@ describe('#684: large JSON remains available as an on-demand tree', () => {
         expect(context.Formatter.getSearchState().disabled).toBe(false);
     });
 });
+
+describe('#695: expand a whole JSON response or one branch', () => {
+    const branch = Array.from({length: 105}, (_, i) => ({nested: ['leaf-' + i]}));
+    const response = {branch, sibling: {nested: ['sibling-leaf']}, padding: 'x'.repeat(600001)};
+
+    it('opens every level and crosses page boundaries from the automatic toolbar', async () => {
+        const page = await openJsonPage(response);
+        expect(page.loads[0]).toContain('>branch</span>');
+        expect(page.loads[0]).not.toContain('leaf-104');
+        const expand = page.buttons.find(button => button.html.includes('>全部展开<'));
+        expect(expand).toBeDefined();
+        expand.click();
+        expect(page.node('jfContent').innerHTML).toContain('leaf-104');
+        expect(page.node('jfContent').innerHTML).toContain('sibling-leaf');
+        expect(page.context.Formatter.getSearchState().disabled).toBe(false);
+    });
+
+    it('expands only the selected paged branch, including its last page and full strings', async () => {
+        const long = 'x'.repeat(2050) + 'string-tail';
+        const page = await openJsonPage({...response, branch: [...branch, {long}]});
+        const {api, context} = page;
+        const branchId = [...api.entries()].find(([, entry]) => entry.key === 'branch')[0];
+        let html;
+        const list = {find: () => ({each() {}}), html(value) {html = value;}};
+        const el = {children: () => list, removeClass() {return el;},
+            attr(name, value) {return value === undefined ? String(branchId) : el;}};
+        const button = {closest: () => el, hasClass: () => false};
+        const $ = context.$;
+        context.$ = target => target === button ? button : $(target);
+        const expand = page.handlers.get('.boxOpt button');
+        expect(expand).toBeDefined();
+        expand.call(button, {preventDefault() {}, stopPropagation() {}});
+        expect(html).toContain('leaf-104');
+        expect(html).toContain('string-tail');
+        expect(html).not.toMatch(/class="[^"]*collapsed|fh-json-page|fh-json-full-string/);
+        expect([...api.entries().values()].some(entry => entry.path[0] === 'sibling' && entry.path.length > 1)).toBe(false);
+        expect(JSON.parse(api.snapshot()).branch.at(-1)).toEqual({long});
+    });
+
+    it('shows complete searchable text when expanding a response over the tree budget', async () => {
+        const value = {branch, huge: 'x'.repeat(2000001) + 'last-character'};
+        const page = await openJsonPage(value);
+        const expand = page.buttons.find(button => button.html.includes('>全部展开<'));
+        expect(expand).toBeDefined();
+        expand.click();
+        expect(page.node('jfContent_pre').style.display).not.toBe('none');
+        expect(JSON.parse(page.node('jfContent_pre').textContent)).toEqual(value);
+        expect(page.loads).toHaveLength(1);
+        page.buttons.find(button => button.html.includes('>全部折叠<')).click();
+        expect(page.node('jfContent_pre').style.display).toBe('none');
+        expect(page.node('jfContent').style.display).not.toBe('none');
+    });
+});

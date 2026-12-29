@@ -17,6 +17,7 @@ function largeView(value) {
     const context = vm.createContext({
         window: {FHJsonAutoUtils: utils},
         cachedJsonValue: value, cachedJsonString: utils.safeStringify(value, 4),
+        pagedJsonViewEnabled: false, pagedJsonNodes: new Map(), jsonSearchIndex: null,
         largeJsonPlainViewEnabled: true, largeJsonNodeViewEnabled: false, escapeJsonStringEnabled: true,
         formattingMsg: {hide() {}}, jfPre: wrap(), jfContent: wrap(),
         _canRenderFormattedResult: () => true,
@@ -86,10 +87,15 @@ describe('#658: opt into a bounded node view for large JSON', () => {
 
 it('enables node actions for an explicitly opened large tree without changing the saved status-bar setting', () => {
     let visible = false;
-    const menu = {length: 1, show() {visible = true;}};
+    let actionsVisible = false;
+    const menu = {
+        length: 1,
+        show() {visible = true;},
+        children: () => ({toggle(enabled) {actionsVisible = enabled;}})
+    };
     const context = vm.createContext({
         statusBarEnabled: false, largeJsonNodeViewEnabled: false,
-        el: {children: () => menu},
+        el: {children: selector => selector === '.boxOpt' ? menu : {length: 0}},
         $: () => ({hide() {visible = false;}})
     });
     const start = source.indexOf('    let _addOptForItem = function');
@@ -99,5 +105,13 @@ it('enables node actions for an explicitly opened large tree without changing th
     context.largeJsonNodeViewEnabled = true;
     vm.runInContext('_addOptForItem(el, true)', context);
     expect(visible).toBe(true);
+    expect(actionsVisible).toBe(true);
     expect(context.statusBarEnabled).toBe(false);
+
+    // A selected container still offers its subtree controls with other actions disabled.
+    context.largeJsonNodeViewEnabled = false;
+    context.el.children = selector => selector === '.boxOpt' ? menu : {length: 1};
+    vm.runInContext('_addOptForItem(el, true)', context);
+    expect(visible).toBe(true);
+    expect(actionsVisible).toBe(false);
 });

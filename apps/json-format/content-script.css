@@ -304,6 +304,11 @@ html.fh-jf .item.collapsed {
     white-space: nowrap
 }
 
+html.fh-jf .item.collapsed[data-fh-count]::after {
+    color: #aaa;
+    content: " // " attr(data-fh-count);
+}
+
 html.fh-jf .item.collapsed > .kv-list {
     display: none
 }
@@ -671,6 +676,14 @@ html.fh-jf .boxOpt {
     z-index: 1000;
 }
 
+html.fh-jf .boxOpt button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+}
+
+html.fh-jf .boxOpt button,
 html.fh-jf .boxOpt a {
     cursor: pointer;
     margin: 0 5px;
@@ -678,6 +691,7 @@ html.fh-jf .boxOpt a {
     color: #666;
     text-decoration: none;
 }
+html.fh-jf .boxOpt button:hover,
 html.fh-jf .boxOpt a:hover {
     color:#000;
     text-decoration: none;
@@ -2294,10 +2308,12 @@ html.fh-jf body.theme-dark .boxOpt {
     color: var(--fh-text);
 }
 
+html.fh-jf body.theme-dark .boxOpt button,
 html.fh-jf body.theme-dark .boxOpt a {
     color: var(--fh-text);
 }
 
+html.fh-jf body.theme-dark .boxOpt button:hover,
 html.fh-jf body.theme-dark .boxOpt a:hover {
     color: var(--fh-accent-strong);
 }

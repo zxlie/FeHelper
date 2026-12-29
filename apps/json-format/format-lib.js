@@ -89,11 +89,9 @@ window.Formatter = (function () {
 
     let jfContent,
         jfPre,
-        jfStyleEl,
         jfStatusBar,
         formattingMsg;
 
-    let lastItemIdGiven = 0;
     let cachedJsonString = '';
     let cachedJsonValue = null;
     const RAW_PARSE_FALLBACK_PREVIEW_LIMIT = 120000;
@@ -325,11 +323,6 @@ window.Formatter = (function () {
         jfPre = $('#jfContent_pre');
         if (!jfPre[0]) {
             jfPre = $('<pre id="jfContent_pre" />').appendTo('body');
-        }
-
-        jfStyleEl = $('#jfStyleEl');
-        if (!jfStyleEl[0]) {
-            jfStyleEl = $('<style id="jfStyleEl" />').appendTo('head');
         }
 
         formattingMsg = $('#formattingMsg');
@@ -972,22 +965,24 @@ window.Formatter = (function () {
 
     // 给某个节点增加操作项
     let _addOptForItem = function (el, show) {
-        if (!statusBarEnabled && !largeJsonNodeViewEnabled) {
-            show = false;
-        }
+        const showActions = statusBarEnabled || largeJsonNodeViewEnabled;
+        const hasChildren = show && el.children('.kv-list').length;
 
         $('.boxOpt').hide();
-        if (show) {
+        if (show && (hasChildren || showActions)) {
             let jfOptEl = el.children('.boxOpt');
             if (!jfOptEl.length) {
                 jfOptEl = $('<b class="boxOpt">' +
-                    '<a class="opt-copy" title="复制当前选中节点的JSON数据">复制</a>|' +
+                    (hasChildren ? '<button type="button" class="opt-expand-branch">展开子树</button>' +
+                        '<button type="button" class="opt-collapse-branch">折叠子树</button>' : '') +
+                    '<span class="fh-node-actions"><a class="opt-copy" title="复制当前选中节点的JSON数据">复制</a>|' +
                     '<a class="opt-path" title="复制当前选中节点的 JSONPath">复制路径</a>|' +
                     '<a class="opt-download" target="_blank" title="下载当前选中节点的JSON数据">下载</a>|' +
-                    '<a class="opt-del" title="删除当前选中节点的JSON数据">删除</a></b>').appendTo(el);
+                    '<a class="opt-del" title="删除当前选中节点的JSON数据">删除</a></span></b>').appendTo(el);
             } else {
                 jfOptEl.show();
             }
+            jfOptEl.children('.fh-node-actions').toggle(showActions);
         }
 
     };
@@ -1442,32 +1437,15 @@ window.Formatter = (function () {
     };
 
 
-    /**
-     * 递归折叠所有层级的对象和数组节点
-     * @param elements
-     */
     function collapse(elements) {
         elements.each(function () {
-            var el = $(this);
-            if (el.children('.kv-list').length) {
-                el.addClass('collapsed');
-
-                // 只给没有id的节点分配唯一id，并生成注释
-                if (!el.attr('id')) {
-                    el.attr('id', 'item' + (++lastItemIdGiven));
-                    let entry = pagedJsonViewEnabled && pagedJsonNodes.get(Number(el.attr('data-fh-lazy')));
-                    let count = entry ? (Array.isArray(entry.value) ? entry.value.length : Object.keys(entry.value).length) :
-                        el.children('.kv-list').eq(0).children().length;
-                    let comment = count + (count === 1 ? ' item' : ' items');
-                    jfStyleEl[0].insertAdjacentHTML(
-                        'beforeend',
-                        '\n#item' + lastItemIdGiven + '.collapsed:after{color: #aaa; content:" // ' + comment + '"}'
-                    );
-                }
-
-                // 递归对子节点继续折叠，确保所有嵌套层级都被处理
-                collapse(el.children('.kv-list').children('.item-object, .item-block'));
-            }
+            const el = $(this);
+            const list = el.children('.kv-list');
+            if (!list.length) return;
+            const entry = pagedJsonViewEnabled && pagedJsonNodes.get(Number(el.attr('data-fh-lazy')));
+            const count = entry ? (Array.isArray(entry.value) ? entry.value.length : Object.keys(entry.value).length)
+                : list.children('.item').length;
+            el.attr('data-fh-count', count + (count === 1 ? ' item' : ' items')).addClass('collapsed');
         });
     }
 
@@ -1476,7 +1454,6 @@ window.Formatter = (function () {
             _setPlainJsonView(false);
         }
         collapse($('#jfContent .item-object, #jfContent .item-array, #jfContent .item-block'));
-        $('#optionBar .fh-json-collapse-toggle').text('展开');
         jfStatusBar && jfStatusBar.hide();
     };
 
@@ -1484,9 +1461,11 @@ window.Formatter = (function () {
         if (plainJsonViewEnabled) {
             _setPlainJsonView(false);
         }
-        // Unloaded branches must keep their ellipsis until explicitly opened.
-        $('#jfContent .item-object:not([data-fh-lazy]), #jfContent .item-array:not([data-fh-lazy]), #jfContent .item-block:not([data-fh-lazy]), #jfContent [data-fh-loaded]').removeClass('collapsed');
-        $('#optionBar .fh-json-collapse-toggle').text('折叠');
+        if (pagedJsonViewEnabled) {
+            if (!_renderLargeJsonTree()) _setPlainJsonView(true);
+        } else {
+            $('#jfContent .item-object, #jfContent .item-array, #jfContent .item-block').removeClass('collapsed');
+        }
         jfStatusBar && jfStatusBar.hide();
     };
 
@@ -1514,7 +1493,10 @@ window.Formatter = (function () {
 
         $('<span class="x-split">|</span>').appendTo(optionBar);
         let buttonFormatted = $('<button class="xjf-btn xjf-btn-left fh-json-meta-toggle">元数据</button>').appendTo(optionBar);
-        let buttonCollapseAll = $('<button class="xjf-btn xjf-btn-mid fh-json-collapse-toggle">折叠</button>').appendTo(optionBar);
+        $('<button type="button" class="xjf-btn xjf-btn-mid fh-json-expand-all">全部展开</button>')
+            .appendTo(optionBar).bind('click', _expandAllJsonNodes);
+        $('<button type="button" class="xjf-btn xjf-btn-mid fh-json-collapse-all">全部折叠</button>')
+            .appendTo(optionBar).bind('click', _collapseAllJsonNodes);
         let buttonCopyPlain = $('<button class="xjf-btn xjf-btn-mid fh-json-copy-plain" title="复制格式化后的 JSON 全文">复制</button>').appendTo(optionBar);
 
         buttonFormatted.bind('click', function (e) {
@@ -1533,18 +1515,6 @@ window.Formatter = (function () {
                 return;
             }
             _copyToClipboard(cachedJsonString, '格式化后的 JSON 全文已复制到剪贴板！');
-        });
-
-        buttonCollapseAll.bind('click', function (e) {
-            if (plainJsonViewEnabled) {
-                _setPlainJsonView(false);
-            }
-
-            if (buttonCollapseAll.text() === '折叠') {
-                _collapseAllJsonNodes();
-            } else {
-                _expandAllJsonNodes();
-            }
         });
 
         _updatePlainJsonControls();
@@ -1568,7 +1538,7 @@ window.Formatter = (function () {
             parentEl.toggleClass('collapsed');
 
             if (parentEl.hasClass('collapsed')) {
-                collapse(parentEl);
+                collapse(parentEl.find('.item-block, .item-object, .item-array').addBack());
             }
         });
 
@@ -1586,6 +1556,18 @@ window.Formatter = (function () {
             }
         });
 
+        jfContent.on('click.fhJsonTree', '.boxOpt button', function(ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const el = $(this).closest('.item');
+            if ($(this).hasClass('opt-collapse-branch')) {
+                collapse(el.find('.item-block, .item-object, .item-array').addBack());
+            } else if (pagedJsonViewEnabled) {
+                _loadPagedJsonChildren(el, 0, true);
+            } else {
+                el.find('.collapsed').addBack().removeClass('collapsed');
+            }
+        });
         jfContent.on('click.fhJsonTree', '.boxOpt a', _handleNodeOptionClick);
 
         // 点击选中：高亮
@@ -1856,16 +1838,19 @@ window.Formatter = (function () {
     let pagedJsonNodes = new Map();
     let pagedJsonNodeId = 0;
 
-    let _pagedJsonNodeHtml = function(value, path, key, arrayIndex, comma, parent) {
+    let _pagedJsonNodeHtml = function(value, path, key, arrayIndex, comma, parent, expanded) {
         let id = ++pagedJsonNodeId;
-        pagedJsonNodes.set(id, {value, path, parent, key: arrayIndex === undefined ? key : arrayIndex});
+        const entry = {value, path, parent, key: arrayIndex === undefined ? key : arrayIndex};
+        pagedJsonNodes.set(id, entry);
         let type = getType(value);
         let container = type === 'array' || type === 'object';
-        let classes = 'item' + (container ? ' item-block collapsed' : ' item-line');
+        let classes = container ? 'item item-block' : 'item item-line';
+        if (container && !expanded) classes += ' collapsed';
         if (!path.length) classes += ' rootItem' + (container ? (type === 'array' ? ' item-array' : ' item-object') : '');
         if (arrayIndex !== undefined) classes += ' item-array-element';
         if (type === 'string' && shouldWrapLongString(value)) classes += ' item-line-wrap';
         let html = '<div class="' + classes + '" data-fh-lazy="' + id + '"' +
+            (expanded && container ? ' data-fh-loaded="1"' : '') +
             (arrayIndex !== undefined ? ' data-array-index="' + arrayIndex + '"' : '') + '>';
         if (container) html += '<span class="expand"></span>';
         if (key !== undefined) {
@@ -1874,11 +1859,11 @@ window.Formatter = (function () {
         }
         if (container) {
             html += '<span class="brace">' + (type === 'array' ? '[' : '{') + '</span>' +
-                '<span class="ellipsis"></span><div class="kv-list' + (type === 'array' ? ' item-array-container' : '') + '"></div>' +
-                '<span class="brace">' + (type === 'array' ? ']' : '}') + '</span>';
+                '<span class="ellipsis"></span><div class="kv-list' + (type === 'array' ? ' item-array-container' : '') + '">' +
+                (expanded ? _pagedJsonChildrenHtml(entry, 0, true) : '') + '</div><span class="brace">' + (type === 'array' ? ']' : '}') + '</span>';
         } else {
             // Do not recursively decode JSON-looking strings in this bounded view.
-            let preview = type === 'string' && value.length > LARGE_JSON_STRING_PREVIEW;
+            let preview = !expanded && type === 'string' && value.length > LARGE_JSON_STRING_PREVIEW;
             let previousEscape = escapeJsonStringEnabled;
             try {
                 escapeJsonStringEnabled = false;
@@ -1893,7 +1878,7 @@ window.Formatter = (function () {
         return html + (comma ? '<span class="comma">,</span>' : '') + '</div>';
     };
 
-    let _pagedJsonChildrenHtml = function(entry, offset) {
+    let _pagedJsonChildrenHtml = function(entry, offset, expanded) {
         let value = entry.value;
         let array = Array.isArray(value);
         // Cache object keys only when this branch is opened; arrays need no key list.
@@ -1901,15 +1886,15 @@ window.Formatter = (function () {
         let count = array ? value.length : entry.keys.length;
         offset = Math.max(0, Math.min(Math.floor(offset / LARGE_JSON_PAGE_SIZE) * LARGE_JSON_PAGE_SIZE,
             Math.max(0, Math.ceil(count / LARGE_JSON_PAGE_SIZE) - 1) * LARGE_JSON_PAGE_SIZE));
-        let end = Math.min(count, offset + LARGE_JSON_PAGE_SIZE);
+        let end = expanded ? count : Math.min(count, offset + LARGE_JSON_PAGE_SIZE);
         let html = '';
         for (let index = offset; index < end; index++) {
             let key = array ? index : entry.keys[index];
             let pathKey = array ? '[' + index + ']' : _normalizePreservedKey(key);
             html += _pagedJsonNodeHtml(value[key], entry.path.concat(pathKey), array ? undefined : key,
-                array ? index : undefined, index < count - 1, value);
+                array ? index : undefined, index < count - 1, value, expanded);
         }
-        if (count > LARGE_JSON_PAGE_SIZE) {
+        if (!expanded && count > LARGE_JSON_PAGE_SIZE) {
             html += '<div class="fh-json-pages">';
             for (const [label, start, disabled] of [
                 ['首页', 0, offset === 0], ['上一页', offset - LARGE_JSON_PAGE_SIZE, offset === 0],
@@ -1923,18 +1908,29 @@ window.Formatter = (function () {
         return html;
     };
 
-    let _loadPagedJsonChildren = function(el, offset) {
+    let _loadPagedJsonChildren = function(el, offset, expanded = false) {
         let entry = pagedJsonNodes.get(Number(el.attr('data-fh-lazy')));
         if (!entry || !entry.value || typeof entry.value !== 'object') return;
         let list = el.children('.kv-list');
         list.find('[data-fh-lazy]').each(function() {
             pagedJsonNodes.delete(Number($(this).attr('data-fh-lazy')));
         });
-        list.html(_pagedJsonChildrenHtml(entry, offset));
+        if (expanded) {
+            const text = _safeStringify(entry.value, 4);
+            if (_canRenderLargeJsonTree(entry.value, text.length)) {
+                list.html(_pagedJsonChildrenHtml(entry, 0, true));
+            } else {
+                // The opening and closing braces already belong to the row.
+                list.empty().append($('<pre></pre>').text(text.slice(1, -1)),
+                    $('<button type="button" class="xjf-btn fh-json-page" data-offset="0">返回分页视图</button>'));
+            }
+        } else {
+            list.html(_pagedJsonChildrenHtml(entry, offset));
+        }
         el.attr('data-fh-loaded', '1').removeClass('collapsed');
         jsonSearchIndex = null;
         _clearJsonSearch();
-        _clearSelection();
+        if (!expanded) _clearSelection();
     };
 
     let _renderPagedJsonTree = function() {
@@ -1952,16 +1948,16 @@ window.Formatter = (function () {
         _addEvents();
         _downloadSupport(cachedJsonString);
         $('<span class="fh-json-large-mode-note">按需节点视图 · 每页100项；全文查找请切换元数据</span>').prependTo('#optionBar');
-        $('#optionBar .fh-json-collapse-toggle').attr('title', '仅折叠或展开已加载节点，未加载分支请单独展开');
+        $('#optionBar .fh-json-expand-all').attr('title', '超出节点视图上限时以完整文本展开，可使用浏览器查找');
         _emitFormatReady();
         return true;
     };
 
     // Fully expanded rendering still obeys its original size/node/depth budget.
-    let _canRenderLargeJsonTree = function() {
+    let _canRenderLargeJsonTree = function(value = cachedJsonValue, length = cachedJsonString.length) {
         let utils = window.FHJsonAutoUtils || {};
         return typeof utils.shouldUsePlainJsonView === 'function' &&
-            !utils.shouldUsePlainJsonView(cachedJsonValue, cachedJsonString.length, {
+            !utils.shouldUsePlainJsonView(value, length, {
                 characterLimit: 2000000,
                 nodeLimit: 20000,
                 depthLimit: 100,
@@ -1978,6 +1974,9 @@ window.Formatter = (function () {
             let formattedJsonDiv = $('<div id="formattedJson"></div>');
             formattedJsonDiv.html(formatJsonToHtml(cachedJsonValue));
             jfContent.html(formattedJsonDiv);
+            pagedJsonViewEnabled = false;
+            pagedJsonNodes.clear();
+            jsonSearchIndex = null;
             largeJsonPlainViewEnabled = false;
             // Explicitly opening the node view enables its actions for this result only.
             largeJsonNodeViewEnabled = true;
@@ -2010,7 +2009,7 @@ window.Formatter = (function () {
         largeJsonNodeViewEnabled = false;
         _clearJsonSearch();
         _setPlainJsonView(true);
-        $('#optionBar .fh-json-meta-toggle, #optionBar .fh-json-collapse-toggle').hide();
+        $('#optionBar .fh-json-meta-toggle, #optionBar .fh-json-expand-all, #optionBar .fh-json-collapse-all').hide();
         $('<span class="fh-json-large-mode-note" title="大型 JSON 默认显示完整文本，可按需加载节点操作">大 JSON 文本视图</span>').prependTo('#optionBar');
         if (_canRenderLargeJsonTree()) {
             $('<button class="xjf-btn xjf-btn-mid fh-json-large-tree" title="加载节点以复制、查看路径、下载或删除；较大数据可能需要稍候">切换为节点视图</button>')
