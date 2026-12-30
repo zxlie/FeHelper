@@ -1188,35 +1188,31 @@ new Vue({
 
         transformJsonString: function (unescape) {
             const input = editor.getValue();
+            let output;
             try {
-                let output;
-                if (unescape) {
-                    output = JSON.parse(input);
-                    // json-bigint replaces JSON.parse on this page; validate strict string syntax too.
-                    // JSON forbids literal control characters inside string tokens.
-                    // eslint-disable-next-line no-control-regex
-                    if (typeof output !== 'string' || !/^[ \t\r\n]*"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"[ \t\r\n]*$/.test(input)) {
-                        throw new Error('请输入合法的 JSON 字符串（用双引号包裹），仅反转义一层。');
-                    }
-                } else {
-                    output = JSON.stringify(input);
-                }
-                this.errorMsg = '';
-                this.resetResultActions();
-                this.jsonFormattedSource = '';
-                // CodeMirror emits change synchronously; publish the explicit result atomically.
-                this.fireChange = false;
-                try {
-                    editor.setValue(output);
-                } finally {
-                    this.fireChange = true;
-                }
-                this.setResultPlaceholder('<div class="x-placeholder">已完成' + (unescape ? '反转义' : '转义') + '，结果已写回输入框。</div>');
-            } catch {
-                this.errorMsg = '反转义失败：请输入合法的 JSON 字符串（用双引号包裹）。输入内容未改变。';
+                output = unescape ? window.unescapeJsonInput(input) : JSON.stringify(input);
+            } catch (error) {
+                this.errorMsg = '反转义失败：' + error.message + ' 输入内容未改变。';
                 this.resetResultActions();
                 this.setResultPlaceholder(this.buildErrorPlaceholder(this.errorMsg));
+                return;
             }
+
+            // CodeMirror emits change synchronously. Format only after writing the full result.
+            this.fireChange = false;
+            try {
+                editor.setValue(output);
+            } finally {
+                this.fireChange = true;
+            }
+            if (unescape && !input.trimStart().startsWith('"')) {
+                this.format();
+                return;
+            }
+            this.errorMsg = '';
+            this.resetResultActions();
+            this.jsonFormattedSource = '';
+            this.setResultPlaceholder('<div class="x-placeholder">已完成' + (unescape ? '反转义' : '转义') + '，结果已写回输入框。</div>');
         },
 
         autoDecodeFn: function () {

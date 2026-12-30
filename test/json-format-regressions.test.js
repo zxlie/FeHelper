@@ -215,7 +215,7 @@ function createFormatPage() {
     const format = context.Formatter.format;
     context.Formatter.format = (...args) => { const pending = format(...args); formats.push(pending); return pending; };
     vm.runInContext('editor = {getValue: () => window.source};', context);
-    return {app, node, context, async format(source) {
+    return {app, node, context, formats, async format(source) {
         context.source = source;
         formats.length = 0;
         const ok = app.format();
@@ -317,7 +317,10 @@ describe('tree data integrity', () => {
 describe('explicit string escape / unescape (#647)', () => {
     function pageWithInput(source) {
         const page = createFormatPage();
-        vm.runInContext(readSource('apps/json-format/json-bigint.js'), page.context);
+        const html = readSource('apps/json-format/index.html');
+        const scripts = Array.from(html.matchAll(/<script src="(json-(?:string|bigint)\.js)"/g), match => match[1]);
+        expect(scripts).toEqual(['json-string.js', 'json-bigint.js']);
+        for (const file of scripts) vm.runInContext(readSource('apps/json-format/' + file), page.context);
         page.context.source = source;
         vm.runInContext('editor.setValue = value => { window.source = value; };', page.context);
         return page;
@@ -343,6 +346,37 @@ describe('explicit string escape / unescape (#647)', () => {
         expect(page.context.source).toBe(source);
         expect(page.app.errorMsg).toContain('输入内容未改变');
     });
+
+    it('#696 expands the issue sample into an editable object and a formatted tree', async () => {
+        const source = JSON.stringify({createBy: 'User', jsonData: '{"bz":"共1"}'});
+        const page = pageWithInput(source);
+        page.app.transformJsonString(true);
+        expect(page.app.errorMsg).toBe('');
+        expect(JSON.parse(page.context.source)).toEqual({createBy: 'User', jsonData: {bz: '共1'}});
+        expect(JSON.parse(page.app.jsonFormattedSource)).toEqual(JSON.parse(page.context.source));
+        await Promise.all(page.formats);
+        expect(page.node('jfContent').innerHTML).toContain('>bz<');
+    });
+
+    it('#696 unwraps only container values, preserving raw numbers, keys and other string tokens', () => {
+        const inner = '{"2":12345678901234567890,"1":-0,"child":"[42]"}';
+        const rest = String.raw`{"[1]":"C:\\tmp","flag":"true","n":1.00e+3,"invalid":"{bad}"}`;
+        const page = pageWithInput('  ["[]",' + rest + ',{"value":' + JSON.stringify(inner) + '}]\n');
+        page.app.transformJsonString(true);
+        expect(page.context.source).toBe('  [[],' + rest + ',{"value":' + inner + '}]\n');
+        page.app.transformJsonString(true);
+        expect(page.context.source).toContain('"child":[42]');
+    });
+
+    it.each(['{"data":"{\\"a\\":1}",}', '["[01]"]', '["{bad}", "false"]'])(
+        '#696 leaves invalid input or a container without eligible strings intact (%s)', source => {
+            const page = pageWithInput(source);
+            page.app.transformJsonString(true);
+            expect(page.context.source).toBe(source);
+            expect(page.app.errorMsg).toContain('输入内容未改变');
+        }
+    );
+
     it('decodes exactly one level and supports empty strings', () => {
         const once = JSON.stringify('{"nested":true}');
         const page = pageWithInput(JSON.stringify(once));
